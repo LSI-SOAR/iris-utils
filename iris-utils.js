@@ -147,24 +147,20 @@ UTILS.bind_database_config = UTILS.bindDatabaseConfig = function(db, _config_lis
         if(!config)
             return callback(null, o);
 
-        db.collection(config.collection, function(err, collection) {
-            if(err)
-                return callback(err);
+        // MongoDB 4+ / 7: db.collection(name) is synchronous, no callback
+        var collection = db.collection(config.collection);
+        o[config.collection] = collection;
 
-            o[config.collection] = collection;
-
-            if(config.indexes) {
-                var indexes = config.indexes.split('|');
-
-                bind_indexes(collection, indexes, function(err) {
-                    if(err)
-                        return callback(err);
-                    bind_collection();
-                });
-            }
-            else
+        if(config.indexes) {
+            var indexes = config.indexes.split('|');
+            bind_indexes(collection, indexes, function(err) {
+                if(err)
+                    return callback(err);
                 bind_collection();
-        })
+            });
+        }
+        else
+            bind_collection();
     }
 
     function bind_indexes(collection, indexes, callback) {
@@ -206,13 +202,13 @@ UTILS.bind_database_config = UTILS.bindDatabaseConfig = function(db, _config_lis
                 arg = index.shift();
             }
             args.push(options);
-            args.push(function(err) {
-                if(err)
-                    return callback(err);
-                bind_index();
-            })
 
-            collection.createIndex.apply(collection, args);
+            // MongoDB 4+ / 7: createIndex returns a Promise; callbacks no longer supported
+            var indexSpec = args[0];
+            var indexOptions = args[1];
+            collection.createIndex(indexSpec, indexOptions)
+                .then(function() { bind_index(); })
+                .catch(function(err) { callback(err); });
         }
     }
 }
